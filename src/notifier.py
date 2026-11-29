@@ -1,56 +1,65 @@
+
 import logging
+import html
 import requests
+
 from config.settings import (
-    BREVO_API_KEY, BREVO_SENDER_EMAIL, BREVO_SENDER_NAME, BREVO_TO_EMAIL
+    BREVO_API_KEY,
+    BREVO_SENDER_EMAIL,
+    BREVO_SENDER_NAME,
+    BREVO_TO_EMAIL,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def notify(result: dict, force: bool = False):
-    """
-    force=True — отправить даже если статус не изменился (для теста).
-    """
-    available = result["available"]
-
+def print_result(result: dict):
+    """Только вывод результата в консоль."""
     print("\n" + "=" * 55)
-    if available:
+
+    if result["available"]:
         print("!!! СВОБОДНЫЙ ТЕРМИН НАЙДЕН !!!")
-        print(result["message"])
-        if result.get("screenshot"):
-            print(f"Скриншот: {result['screenshot']}")
     else:
         print("Свободных терминов нет.")
-        print(result["message"])
+
+    print(result["message"])
+
+    if result.get("screenshot"):
+        print(f"Скриншот: {result['screenshot']}")
+
     print(f"URL: {result['url']}")
     print("=" * 55 + "\n")
 
-    if available:
-        logger.warning("AVAILABLE: %s | %s", result["message"], result["url"])
-        _send_brevo(result)
-    else:
-        logger.info("NO SLOTS: %s", result["url"])
 
+def send_email(result: dict) -> bool:
+    """Отправляет Email. Возвращает True только при успешной отправке."""
 
-def _send_brevo(result: dict):
-    if not (BREVO_API_KEY and BREVO_SENDER_EMAIL and BREVO_TO_EMAIL):
-        logger.info("Brevo не настроен — письмо не отправлено")
-        return
+    if not all((BREVO_API_KEY, BREVO_SENDER_EMAIL, BREVO_TO_EMAIL)):
+        logger.warning("Brevo не настроен — письмо не отправлено")
+        return False
 
     subject = "Chemnitz: появился свободный Termin!"
-    html = f"""
+
+    message = html.escape(result["message"])
+    url = html.escape(result["url"], quote=True)
+
+    html_content = f"""
     <h2>Свободный термин найден</h2>
-    <p><b>{result['message']}</b></p>
-    <p>URL: <a href="{result['url']}">{result['url']}</a></p>
+    <p><b>{message}</b></p>
+    <p>URL: <a href="{url}">{url}</a></p>
     <p>Проверьте страницу как можно быстрее и запишитесь вручную.</p>
     """
 
     payload = {
-        "sender": {"name": BREVO_SENDER_NAME, "email": BREVO_SENDER_EMAIL},
+        "sender": {
+            "name": BREVO_SENDER_NAME,
+            "email": BREVO_SENDER_EMAIL,
+        },
         "to": [{"email": BREVO_TO_EMAIL}],
         "subject": subject,
-        "htmlContent": html,
+        "htmlContent": html_content,
     }
+
     headers = {
         "api-key": BREVO_API_KEY,
         "Content-Type": "application/json",
@@ -58,15 +67,24 @@ def _send_brevo(result: dict):
     }
 
     try:
-        resp = requests.post(
+        response = requests.post(
             "https://api.brevo.com/v3/smtp/email",
             json=payload,
             headers=headers,
             timeout=15,
         )
-        if resp.status_code in (200, 201):
+
+        if response.status_code in (200, 201):
             logger.info("Письмо через Brevo успешно отправлено")
-        else:
-            logger.error("Brevo ошибка %s: %s", resp.status_code, resp.text)
-    except Exception as e:
-        logger.exception("Не удалось отправить письмо через Brevo: %s", e)
+            return True
+
+        logger.error(
+            "Brevo ошибка %s: %s",
+            response.status_code,
+            response.text,
+        )
+        return False
+
+    except requests.RequestException:
+        logger.exception("Не удалось отправить письмо через Brevo")
+        return False

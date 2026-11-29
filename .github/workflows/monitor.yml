@@ -1,10 +1,18 @@
+
 name: Chemnitz Termin Monitor
 
 on:
   schedule:
-    # Каждые 10 минут (компромисс по минутам Actions)
-    - cron: "*/10 * * * *"
-  workflow_dispatch:  # ручной запуск
+    - cron: "30,40,50 6 * * 1-5"
+      timezone: "Europe/Berlin"
+
+    - cron: "0,10,20,30,40,50 7 * * 1-5"
+      timezone: "Europe/Berlin"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -12,18 +20,20 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          playwright install chromium --with-deps
+          python -m playwright install --with-deps chromium
 
       - name: Run monitor
         env:

@@ -35,15 +35,36 @@ def get_last_status() -> bool | None:
         return bool(row[0]) if row else None
 
 
-def save_check(available: bool, message: str, url: str, notified: bool = False):
+
+def save_check(
+    available: bool,
+    message: str,
+    url: str,
+    notified: bool = False,
+    update_status: bool = True,
+):
     now = datetime.now().isoformat(timespec="seconds")
+
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute(
-            "INSERT INTO checks (checked_at, available, message, url, notified) VALUES (?, ?, ?, ?, ?)",
-            (now, int(available), message, url, int(notified))
+            """
+            INSERT INTO checks
+            (checked_at, available, message, url, notified)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (now, int(available), message, url, int(notified)),
         )
-        conn.execute("""
-            INSERT INTO last_status (id, available, updated_at) VALUES (1, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET available = excluded.available, updated_at = excluded.updated_at
-        """, (int(available), now))
+
+        if update_status:
+            conn.execute(
+                """
+                INSERT INTO last_status (id, available, updated_at)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    available = excluded.available,
+                    updated_at = excluded.updated_at
+                """,
+                (int(available), now),
+            )
+
         conn.commit()

@@ -1,30 +1,20 @@
-
 # Python
+.venv/
 __pycache__/
 *.py[cod]
-*.pyo
-.venv/
-venv/
 
-# Environment variables
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Local data
+data/
+logs/
+screenshots/
+
+# Database
+*.db
 
 # IDE
 .idea/
-
-# Local database
-data/*.db
-data/*.db-shm
-data/*.db-wal
-
-# Logs
-logs/
-*.log
-
-# Screenshots
-screenshots/
-chemnitz_*.png
-
-# Python test/cache
-.pytest_cache/
-.mypy_cache/
