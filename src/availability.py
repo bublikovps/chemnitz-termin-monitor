@@ -9,16 +9,16 @@ logger = logging.getLogger(__name__)
 def check_availability(page: Page) -> dict:
 
     # === ВРЕМЕННО ДЛЯ ТЕСТА ПИСЬМА ===
-result = {
-    "available": True,
-    "message": "ТЕСТ: симуляция найденного термина",
-    "url": page.url,
-    "screenshot": None,
-    "slots": ["08:55", "10:25"]
-}
-logger.warning("ТЕСТОВЫЙ РЕЖИМ: принудительно available=True")
-return result
-# === КОНЕЦ ТЕСТА ===
+     result = {
+        "available": True,
+        "message": "ТЕСТ: симуляция найденного термина",
+        "url": page.url,
+        "screenshot": None,
+        "slots": ["08:55", "10:25"]
+       }
+     logger.warning("ТЕСТОВЫЙ РЕЖИМ: принудительно available=True")
+     return result
+     # === КОНЕЦ ТЕСТА ===
     """
     Определяет наличие свободных терминов на странице /suggest.
 
