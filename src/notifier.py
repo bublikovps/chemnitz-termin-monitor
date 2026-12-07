@@ -1,4 +1,3 @@
-
 import logging
 import html
 import requests
@@ -17,17 +16,21 @@ def print_result(result: dict):
     """Только вывод результата в консоль."""
     print("\n" + "=" * 55)
 
-    if result["available"]:
+    if result.get("available"):
         print("!!! СВОБОДНЫЙ ТЕРМИН НАЙДЕН !!!")
     else:
         print("Свободных терминов нет.")
 
-    print(result["message"])
+    print(result.get("message", ""))
+
+    slots = result.get("slots") or []
+    if slots:
+        print("Свободные времена:", ", ".join(slots))
 
     if result.get("screenshot"):
         print(f"Скриншот: {result['screenshot']}")
 
-    print(f"URL: {result['url']}")
+    print(f"URL: {result.get('url', '')}")
     print("=" * 55 + "\n")
 
 
@@ -40,22 +43,43 @@ def send_email(result: dict) -> bool:
 
     subject = "Chemnitz: появился свободный Termin!"
 
-    message = html.escape(result["message"])
-    url = html.escape(result["url"], quote=True)
+    message = html.escape(result.get("message", ""))
+    url = html.escape(result.get("url", ""), quote=True)
+
+    # Список времён
+    slots = result.get("slots") or []
+    if slots:
+        slots_html = "<p><b>Свободные времена:</b><br>" + ", ".join(
+            html.escape(s) for s in slots
+        ) + "</p>"
+    else:
+        slots_html = ""
 
     html_content = f"""
     <h2>Свободный термин найден</h2>
     <p><b>{message}</b></p>
+    {slots_html}
     <p>URL: <a href="{url}">{url}</a></p>
     <p>Проверьте страницу как можно быстрее и запишитесь вручную.</p>
     """
+
+    # Поддержка нескольких получателей через запятую
+    recipients = [
+        {"email": email.strip()}
+        for email in BREVO_TO_EMAIL.split(",")
+        if email.strip()
+    ]
+
+    if not recipients:
+        logger.warning("Нет получателей для письма")
+        return False
 
     payload = {
         "sender": {
             "name": BREVO_SENDER_NAME,
             "email": BREVO_SENDER_EMAIL,
         },
-        "to": [{"email": BREVO_TO_EMAIL}],
+        "to": recipients,
         "subject": subject,
         "htmlContent": html_content,
     }
@@ -75,7 +99,7 @@ def send_email(result: dict) -> bool:
         )
 
         if response.status_code in (200, 201):
-            logger.info("Письмо через Brevo успешно отправлено")
+            logger.info("Письмо через Brevo успешно отправлено (%s получателей)", len(recipients))
             return True
 
         logger.error(
