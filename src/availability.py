@@ -6,6 +6,11 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+class UnknownAvailabilityState(Exception):
+    """Портал вернул неизвестное состояние страницы."""
+    pass
+
+
 def check_availability(page: Page) -> dict:
     result = {
         "available": False,
