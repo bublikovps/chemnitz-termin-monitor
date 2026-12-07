@@ -1,130 +1,95 @@
-from pathlib import Path
+from playwright.sync_api import Page
+from config.settings import SCREENSHOT_DIR
 from datetime import datetime
 import logging
-
-from playwright.sync_api import Page
-
-from config.settings import SCREENSHOT_DIR
 
 logger = logging.getLogger(__name__)
 
 
-class UnknownAvailabilityState(RuntimeError):
-    """Страница не соответствует ни одному известному состоянию."""
-
-
-def _get_available_slots(page: Page, limit: int = 10) -> list[dict[str, str]]:
-    """Извлекает доступные слоты со страницы выбора времени."""
-
-    slots = []
-
-    day_inputs = page.locator("input[name='day']")
-    count = day_inputs.count()
-
-    for index in range(min(count, limit)):
-        day_input = day_inputs.nth(index)
-
-        try:
-            container = day_input.locator("xpath=ancestor::button[1]")
-            time_input = container.locator("input[name='time']").first
-
-            day = day_input.input_value()
-            time = time_input.input_value()
-
-            if day and time:
-                slots.append(
-                    {
-                        "day": day,
-                        "time": time,
-                    }
-                )
-        except Exception:
-            logger.exception("Не удалось прочитать слот #%s", index + 1)
-
-    return slots
-
-
 def check_availability(page: Page) -> dict:
+
+    # === ВРЕМЕННО ДЛЯ ТЕСТА ПИСЬМА ===
+result = {
+    "available": True,
+    "message": "ТЕСТ: симуляция найденного термина",
+    "url": page.url,
+    "screenshot": None,
+    "slots": ["08:55", "10:25"]
+}
+logger.warning("ТЕСТОВЫЙ РЕЖИМ: принудительно available=True")
+return result
+# === КОНЕЦ ТЕСТА ===
     """
-    Проверяет наличие свободных терминов.
+    Определяет наличие свободных терминов на странице /suggest.
 
-    Известные состояния:
-    - терминов нет: заголовок "Kein freier Termin verfügbar";
-    - термины есть: на странице есть input[name='day'] и input[name='time'].
+    Возвращает:
+    {
+        "available": bool,
+        "message": str,
+        "url": str,
+        "screenshot": str | None,
+        "slots": list[str]          # например ["08:55", "10:25"]
+    }
     """
+    result = {
+        "available": False,
+        "message": "",
+        "url": page.url,
+        "screenshot": None,
+        "slots": []
+    }
 
-    if "/suggest" not in page.url:
-        raise UnknownAvailabilityState(
-            f"Ожидалась страница /suggest, получена: {page.url}"
-        )
+    # 1. Самый надёжный негативный сигнал
+    if page.get_by_text("Kein freier Termin verfügbar", exact=True).count() > 0:
+        result["message"] = "Kein freier Termin verfügbar"
+        result["available"] = False
+        logger.info("Свободных терминов нет.")
+        return result
 
-    headings = page.locator("h1, h2, h3").all_inner_texts()
-    normalized_headings = [
-        " ".join(text.split()) for text in headings
-    ]
+    # 2. Ищем свободные кнопки времени
+    # Свободные слоты = button[type=submit] с классом suggest_btn
+    free_buttons = page.locator("button.suggest_btn[type='submit']")
+    count = free_buttons.count()
 
-    no_slots_heading = "Kein freier Termin verfügbar"
+    if count > 0:
+        slots = []
+        for i in range(count):
+            btn = free_buttons.nth(i)
+            # Время обычно в title или в тексте кнопки
+            time_text = (btn.get_attribute("title") or btn.inner_text() or "").strip()
+            if time_text:
+                slots.append(time_text)
 
-    if no_slots_heading in normalized_headings:
-        logger.info("Портал подтвердил: свободных терминов нет.")
+        # Убираем дубли, сохраняем порядок
+        slots = list(dict.fromkeys(slots))
 
-        return {
-            "available": False,
-            "message": no_slots_heading,
-            "url": page.url,
-            "screenshot": None,
-        }
+        result["available"] = True
+        result["slots"] = slots
+        result["message"] = f"Найдено свободных слотов: {len(slots)} → {', '.join(slots[:10])}"
+        logger.warning("!!! СВОБОДНЫЕ ТЕРМИНЫ: %s", result["message"])
 
-    day_count = page.locator("input[name='day']").count()
-    time_count = page.locator("input[name='time']").count()
+        # Скриншот только когда есть слоты
+        _save_screenshot(page, result, prefix="available")
+        return result
 
-    if day_count > 0 and time_count > 0:
-        slots = _get_available_slots(page)
+    # 3. Неизвестное состояние (ни «нет терминов», ни кнопок submit)
+    # Часто бывает, когда страница ещё грузится или разметка чуть другая
+    result["message"] = "Неизвестное состояние страницы — нужно проверить вручную"
+    result["available"] = False          # по умолчанию считаем, что не уведомляем
+    logger.warning("Неизвестное состояние страницы. URL: %s", page.url)
 
-        slot_lines = [
-            f"{slot['day']} {slot['time']}"
-            for slot in slots
-        ]
+    # Всё равно делаем скриншот, чтобы потом разобраться
+    _save_screenshot(page, result, prefix="unknown")
+    return result
 
-        if slot_lines:
-            message = (
-                    "Свободные термины найдены. "
-                    "Первые доступные слоты: "
-                    + "; ".join(slot_lines)
-            )
-        else:
-            message = (
-                "Свободные термины найдены, но не удалось извлечь "
-                "конкретные даты и время."
-            )
 
-        logger.warning(message)
-
-        return {
-            "available": True,
-            "message": message,
-            "url": page.url,
-            "screenshot": None,
-            "slots": slots,
-        }
-
-    # Неизвестная страница — сохраняем скриншот для диагностики.
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    screenshot_path = Path(SCREENSHOT_DIR) / (
-        f"unknown_state_{timestamp}.png"
-    )
-
+def _save_screenshot(page: Page, result: dict, prefix: str = "shot"):
+    """Сохраняет full-page скриншот и записывает путь в result."""
     try:
-        page.screenshot(
-            path=str(screenshot_path),
-            full_page=True,
-        )
-    except Exception:
-        logger.exception("Не удалось сохранить диагностический скриншот")
-
-    raise UnknownAvailabilityState(
-        "Неизвестное состояние страницы. "
-        f"Заголовки: {normalized_headings}. "
-        f"URL: {page.url}. "
-        f"Скриншот: {screenshot_path}"
-    )
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = SCREENSHOT_DIR / f"{prefix}_{ts}.png"
+        page.screenshot(path=str(path), full_page=True)
+        result["screenshot"] = str(path)
+        logger.info("Скриншот сохранён: %s", path)
+    except Exception as e:
+        logger.error("Не удалось сохранить скриншот: %s", e)
